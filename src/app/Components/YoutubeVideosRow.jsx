@@ -1,26 +1,44 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import VideoCard, { VideoCardSkeleton } from "@/app/Components/VideoCard";
+import KecVideoPlayer from "@/app/Components/KecVideoPlayer";
+import ShareMenu from "@/app/Components/ShareMenu";
+import useVideos from "@/lib/useVideos";
+import { Share2 } from "lucide-react";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
+const ORANGE = "#FF7D44";
 
 export default function YoutubeVideosRow() {
-  const [videos, setVideos] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { videos, loading, error, retry } = useVideos({ limit: 12 });
   const [playing, setPlaying] = useState(null);
+  const [sharing, setSharing] = useState(null);
 
-  useEffect(() => {
-    fetch(`${API_URL}/videos?limit=12&sort=-order,-publishedAt`)
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success) setVideos(json.data || []);
-      })
-      .catch(() => setVideos([]))
-      .finally(() => setLoading(false));
-  }, []);
+  // Genuinely no videos → nothing to show, hide the shelf.
+  if (!loading && !error && videos.length === 0) return null;
 
-  if (!loading && videos.length === 0) return null;
+  // Failed to load (Render cold start, 404, etc.) → surface it with a retry
+  // button instead of silently deleting the whole section.
+  if (!loading && error) {
+    return (
+      <section className="w-full py-16 bg-gradient-to-br from-slate-50 to-green-50">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+          <h2 className="text-2xl lg:text-4xl font-bold text-transparent bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 bg-clip-text mb-3">
+            Our <span className="text-green-600">YouTube Videos</span>
+          </h2>
+          <p className="text-gray-500 mb-4">
+            We couldn&rsquo;t load our videos right now. Please check back in a moment.
+          </p>
+          <button
+            onClick={retry}
+            className="px-5 py-2 rounded-full bg-green-600 hover:bg-green-700 text-white text-sm font-semibold transition-colors"
+          >
+            Try again
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="w-full py-16 bg-gradient-to-br from-slate-50 to-green-50">
@@ -48,14 +66,10 @@ export default function YoutubeVideosRow() {
           className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
           onClick={() => setPlaying(null)}
         >
-          <div className="w-full max-w-3xl aspect-video" onClick={(e) => e.stopPropagation()}>
-            <iframe
-              className="w-full h-full rounded-lg"
-              src={`https://www.youtube.com/embed/${playing}?autoplay=1`}
-              title="YouTube video"
-              frameBorder="0"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
+          <div className="w-full max-w-3xl aspect-video" onContextMenu={(e) => e.preventDefault()} onClick={(e) => e.stopPropagation()}>
+            <KecVideoPlayer
+              videoId={playing}
+              autoplay
             />
           </div>
           <button
@@ -64,6 +78,32 @@ export default function YoutubeVideosRow() {
           >
             &times;
           </button>
+
+          {(() => {
+            const current = videos.find((v) => v.youtubeVideoId === playing);
+            if (!current) return null;
+            const shareItem = {
+              title: current.title || "KEC Biofuel Video",
+              subtitle: current.shortDescription || "",
+              img: current.thumbnail?.url ? (current.thumbnail.url.startsWith("http") ? current.thumbnail.url : `${process.env.NEXT_PUBLIC_API_URL?.replace(/\/api\/?$/, "") || "http://localhost:5000"}${current.thumbnail.url}`) : "",
+              url: `https://www.youtube.com/watch?v=${current.youtubeVideoId}`,
+              text: `${current.title || "KEC Biofuel Video"} — KEC Biofuel`,
+              shareLabel: "Share this video",
+              type: "video",
+            };
+            return (
+              <button
+                onClick={() => setSharing(shareItem)}
+                className="absolute bottom-6 left-6 inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-[13px] font-semibold text-white transition-all hover:opacity-90"
+                style={{ background: ORANGE }}
+              >
+                <Share2 className="h-4 w-4" />
+                Share
+              </button>
+            );
+          })()}
+
+          <ShareMenu item={sharing} onClose={() => setSharing(null)} />
         </div>
       )}
     </section>

@@ -15,6 +15,15 @@ body {
   color: var(--foreground);
 }
 
+/* Suppress YouTube player's built-in share / context menu that triggers the
+   native OS share picker — our custom ShareMenu handles sharing instead. */
+.yt-player-host .ytp-share-button,
+.yt-player-host .ytp-title-channel,
+.yt-player-host .ytp-prev-button,
+.yt-player-host .ytp-next-button {
+  display: none !important;
+}
+
 /* Direct font family utilities */
 .font-dm {
   font-family: var(--font-dm-sans), sans-serif;

@@ -1,0 +1,285 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { Check, Copy, Link2, Mail, Share2, X } from "lucide-react";
+
+const TEAL = "#02303D";
+const ORANGE = "#FF7D44";
+
+async function copyText(text, preview) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      if (preview) {
+        const item = new ClipboardItem({
+          "text/html": new Blob([preview], { type: "text/html" }),
+          "text/plain": new Blob([text], { type: "text/plain" }),
+        });
+        await navigator.clipboard.write([item]);
+      } else {
+        await navigator.clipboard.writeText(text);
+      }
+      return true;
+    }
+  } catch {
+    /* fall through to legacy path */
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+const compose = (target, url, text) => {
+  switch (target) {
+    case "whatsapp": return { url, text: `${text} ${url}` };
+    case "x": return { url, text: `${text}\n${url}` };
+    case "linkedin": return { url: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`, text: text };
+    case "facebook": return { url, text: text };
+    case "copy": return { url, text: `${text}\n${url}` };
+    default: return { url, text: "" };
+  }
+};
+
+function SharePreviewCard({ item, url, variant = "compact" }) {
+  const domain = url.replace(/^https?:\/\//, "").split("/")[0];
+  const isCompact = variant === "compact";
+  const imgH = isCompact ? "h-40" : "aspect-[2.05/1]";
+  return (
+    <div
+      className={`overflow-hidden rounded-2xl border border-gray-200 bg-white ${isCompact ? "" : "shadow-sm"}`}
+      role="img"
+      aria-label={`Preview: ${item.title}`}
+    >
+      {item.img && (
+        <img
+          src={item.img}
+          alt=""
+          className={`w-full object-cover ${imgH}`}
+          loading={isCompact ? undefined : "eager"}
+          onError={(e) => { e.currentTarget.style.display = "none"; }}
+        />
+      )}
+      <div className={`bg-white ${isCompact ? "p-3" : "px-4 py-3"}`}>
+        <p className="truncate text-[11px] uppercase tracking-wide text-gray-400">{domain}</p>
+        <p className={`mt-0.5 font-semibold leading-snug text-gray-900 ${isCompact ? "line-clamp-2 text-[14.5px]" : "line-clamp-3 text-[13.5px]"}`}>
+          {item.title}
+        </p>
+        {item.subtitle && (
+          <p className="mt-0.5 truncate text-[12px] text-gray-400">{item.subtitle}</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const brandIcon = (path) => (
+  <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true">
+    <path d={path} />
+  </svg>
+);
+
+const ICONS = {
+  whatsapp: brandIcon("M12.04 2a9.9 9.9 0 0 0-8.5 14.9L2 22l5.25-1.38A9.9 9.9 0 1 0 12.04 2Zm5.8 14.06c-.25.69-1.43 1.32-1.97 1.37-.5.05-1.13.07-1.82-.12a16.6 16.6 0 0 1-1.65-.61c-2.9-1.25-4.78-4.17-4.92-4.37-.14-.19-1.17-1.56-1.17-2.97 0-1.42.74-2.11 1-2.4.27-.29.58-.36.78-.36h.56c.18 0 .42-.07.65.5.25.58.84 2 .91 2.15.07.14.12.31.02.5-.1.2-.15.31-.29.48l-.44.51c-.14.14-.29.3-.12.58.17.29.75 1.24 1.62 2.01 1.12.99 2.06 1.3 2.35 1.45.29.14.46.12.63-.07.17-.2.73-.85.92-1.14.19-.29.39-.24.65-.14.27.1 1.7.8 1.99.95.29.14.48.22.55.34.07.12.07.7-.18 1.38Z"),
+  x: brandIcon("M17.53 3h3.07l-6.7 7.67L21.8 21h-6.17l-4.83-6.32L5.27 21H2.2l7.17-8.2L1.9 3h6.33l4.37 5.78L17.53 3Zm-1.08 16.17h1.7L7.33 4.73H5.5l10.95 14.44Z"),
+  linkedin: brandIcon("M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM3 9.75h4v11.5H3V9.75Zm6.5 0h3.83v1.57h.05c.53-1 1.84-2.06 3.78-2.06 4.04 0 4.79 2.66 4.79 6.12v5.87h-4v-5.2c0-1.24-.02-2.84-1.73-2.84-1.73 0-2 1.35-2 2.75v5.29h-4V9.75Z"),
+  facebook: brandIcon("M13.5 21.5v-8h2.7l.4-3.2h-3.1V8.3c0-.9.25-1.5 1.55-1.5h1.65V3.95A22 22 0 0 0 14.3 3.8c-2.4 0-4.05 1.47-4.05 4.15v2.35H7.5v3.2h2.75v8h3.25Z"),
+};
+
+const TARGET_LABELS = {
+  whatsapp: "WhatsApp",
+  x: "X",
+  linkedin: "LinkedIn",
+  facebook: "Facebook",
+  email: "Email",
+  copy: "Clipboard",
+  native: "System share",
+};
+
+export default function ShareMenu({ item, url: urlProp, text: textProp, onClose }) {
+  const [copied, setCopied] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [canNative, setCanNative] = useState(false);
+  const [previewTarget, setPreviewTarget] = useState(null);
+
+  useEffect(() => {
+    setMounted(true);
+    setCanNative(typeof navigator !== "undefined" && typeof navigator.share === "function");
+  }, []);
+
+  useEffect(() => {
+    if (!item) return undefined;
+    const onKey = (e) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [item, onClose]);
+
+  useEffect(() => {
+    setCopied(false);
+    setPreviewTarget(null);
+  }, [item]);
+
+  if (!item || !mounted) return null;
+
+  const url = urlProp || item.url || window.location.href;
+  const text = textProp || item.text || item.title || "";
+  const eu = encodeURIComponent(url);
+  const et = encodeURIComponent(text);
+
+  const targets = [
+    { key: "whatsapp", label: "WhatsApp", color: "#25D366", href: `https://wa.me/?text=${et}%20${eu}` },
+    { key: "x", label: "X", color: "#0F1419", href: `https://twitter.com/intent/tweet?text=${et}&url=${eu}` },
+    { key: "linkedin", label: "LinkedIn", color: "#0A66C2", href: `https://www.linkedin.com/sharing/share-offsite/?url=${eu}` },
+    { key: "facebook", label: "Facebook", color: "#1877F2", href: `https://www.facebook.com/sharer/sharer.php?u=${eu}` },
+  ];
+
+  const richPreview = `
+    <div style="max-width:380px;font-family:Helvetica,Arial,sans-serif;text-align:left;">
+      ${item.img ? `<img src="${item.img}" style="width:100%;border-radius:8px;object-fit:cover;" alt="" />` : ""}
+      <div style="padding:10px 4px 0;">
+        <div style="font-size:10px;letter-spacing:0.05em;text-transform:uppercase;color:#78909C;">${url.replace(/^https?:\/\//, "").split("/")[0]}</div>
+        <div style="font-size:15px;font-weight:600;color:#111;margin-top:2px;">${item.title}</div>
+        ${item.subtitle ? `<div style="font-size:12px;color:#78909C;margin-top:2px;">${item.subtitle}</div>` : ""}
+      </div>
+    </div>`;
+
+  const handleCopy = async () => {
+    const preview = canNative ? richPreview : null;
+    const ok = await copyText(`${text}\n${url}`, preview);
+    if (ok) {
+      setPreviewTarget("copy");
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2200);
+    }
+  };
+
+  const handleNative = () => {
+    setPreviewTarget("native");
+    navigator.share({ title: item.title, text, url }).then(onClose).catch(() => {});
+  };
+
+  const preview = previewTarget ? compose(previewTarget, url, text) : null;
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Share ${item.title}`}
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-gray-900/70 p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="relative max-h-[85vh] w-full max-w-md overflow-y-auto overflow-x-hidden rounded-3xl bg-white shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close share dialog"
+          className="absolute right-3 top-3 z-10 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-gray-900 shadow"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+
+        {/* Live preview of what the chosen target's compose box will hold */}
+        <div className="border-b border-gray-200 bg-gray-50 p-4 pt-5">
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.08em] text-gray-400">
+            {preview ? `You&rsquo;re sharing to ${TARGET_LABELS[previewTarget]}` : "Share preview"}
+          </p>
+          <SharePreviewCard item={item} url={url} variant={preview ? "social" : "compact"} />
+          {preview && preview.text ? (
+            <p className="mt-2 whitespace-pre-line px-1 text-[12px] leading-relaxed text-gray-400">{preview.text}</p>
+          ) : null}
+        </div>
+
+        <div className="p-5">
+          <p className="text-[16px] font-semibold text-gray-900">
+            {item.shareLabel || `Share this ${item.type || "content"}`}
+          </p>
+
+          <div className="mt-4 grid grid-cols-5 gap-2">
+            {targets.map((t) => (
+              <a
+                key={t.key}
+                href={t.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => { setPreviewTarget(t.key); setTimeout(onClose, 150); }}
+                className="group flex flex-col items-center gap-1.5 text-[11px] font-medium text-gray-800"
+              >
+                <span
+                  className="grid h-11 w-11 place-items-center rounded-full text-white transition-transform group-hover:scale-110"
+                  style={{ background: t.color }}
+                >
+                  {ICONS[t.key]}
+                </span>
+                {t.label}
+              </a>
+            ))}
+            <a
+              href={`mailto:?subject=${et}&body=${et}%0A${eu}`}
+              onClick={() => { setPreviewTarget("email"); setTimeout(onClose, 150); }}
+              className="group flex flex-col items-center gap-1.5 text-[11px] font-medium text-gray-800"
+            >
+              <span
+                className="grid h-11 w-11 place-items-center rounded-full text-white transition-transform group-hover:scale-110"
+                style={{ background: TEAL }}
+              >
+                <Mail className="h-5 w-5" aria-hidden="true" />
+              </span>
+              Email
+            </a>
+          </div>
+
+          <div className="mt-5 flex items-center gap-2 rounded-full border border-gray-200 bg-gray-50 py-1.5 pl-4 pr-1.5">
+            <Link2 className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
+            <input
+              readOnly
+              value={url}
+              onFocus={(e) => e.target.select()}
+              aria-label="Share link"
+              className="min-w-0 flex-1 bg-transparent text-[12.5px] text-gray-800 outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-[12.5px] font-semibold text-white transition-colors"
+              style={{ background: copied ? "#16A34A" : ORANGE }}
+            >
+              {copied ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+              {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
+          <p aria-live="polite" className="sr-only">{copied ? "Link copied to clipboard" : ""}</p>
+
+          {canNative && (
+            <button
+              type="button"
+              onClick={handleNative}
+              className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-full border border-gray-200 py-2.5 text-[13px] font-semibold text-gray-800 hover:border-green-600"
+            >
+              <Share2 className="h-4 w-4" aria-hidden="true" />
+              More options&hellip;
+            </button>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
